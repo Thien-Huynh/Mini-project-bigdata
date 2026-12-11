@@ -1,0 +1,15 @@
+# Ghim CPU khi đo 1 vs 2 worker (make bench-workers). Máy ảo Docker 4 CPU:
+# mỗi worker một CPU riêng, mọi service còn lại dùng chung CPU 2 và 3.
+# Không dùng cho demo bình thường.
+services:
+  spark-worker-1: { cpuset: "0" }
+  spark-worker-2: { cpuset: "1" }
+  spark-master:   { cpuset: "2,3" }
+  spark-stream:   { cpuset: "2,3" }   # cả container driver mà bench tạo ra
+  kafka:          { cpuset: "2,3" }
+  postgres:       { cpuset: "2,3" }
+  adminer:        { cpuset: "2,3" }
+  elasticsearch:  { cpuset: "2,3" }
+  kibana:         { cpuset: "2,3" }
+  producer:       { cpuset: "2,3" }
+  exporter:       { cpuset: "2,3" }

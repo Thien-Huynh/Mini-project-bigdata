@@ -1,0 +1,608 @@
+\documentclass[a4paper,12pt]{article}
+
+\usepackage{fontspec}
+\usepackage[vietnamese,provide=*]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage[table]{xcolor}
+\usepackage{adjustbox}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta,calc}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{placeins}
+\usepackage{pdflscape,afterpage}
+% \usepackage{minted}  % bật khi cần chèn mã (biên dịch kèm -shell-escape)
+\usepackage[top=2.5cm, bottom=2.0cm, left=3.0cm, right=2.0cm]{geometry}
+\usepackage{setspace}\onehalfspacing
+\usepackage[hidelinks]{hyperref}
+
+\setmainfont{Latin Modern Roman}
+\setsansfont{Latin Modern Sans}
+\setmonofont{Latin Modern Mono}
+
+% Hình và bảng do script sinh vào reports/figures và reports/results.
+% Tệp chưa có thì chèn dòng báo thay vì làm hỏng bản dịch.
+\newcommand{\bdfigure}[4]{% tệp, độ rộng, chú thích, nhãn
+    \begin{figure}[!htbp]
+        \centering
+        \IfFileExists{figures/#1}{\includegraphics[width=#2\linewidth]{figures/#1}}{\textit{[Hình chưa có: \texttt{\detokenize{figures/#1}}]}}
+        \caption{#3}\label{#4}
+    \end{figure}}
+\newcommand{\bdtable}[3]{% tệp, chú thích, nhãn
+    \begin{table}[!htbp]
+        \centering
+        \IfFileExists{results/#1}{\small\begin{adjustbox}{max width=\linewidth}\input{results/#1}\end{adjustbox}}{\textit{[Bảng chưa có: \texttt{\detokenize{results/#1}}]}}
+        \caption{#2}\label{#3}
+    \end{table}}
+
+\captionsetup{font=small,labelfont=bf}
+\captionsetup[table]{position=bottom}
+\setlist{nosep,leftmargin=*}
+\setlength{\emergencystretch}{3em}
+\clubpenalty=10000
+\widowpenalty=10000
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+
+\begin{document}
+\begin{titlepage}
+    \begin{center}
+        ĐẠI HỌC QUỐC GIA THÀNH PHỐ HỒ CHÍ MINH \\
+        TRƯỜNG ĐẠI HỌC BÁCH KHOA \\
+        KHOA KHOA HỌC VÀ KỸ THUẬT MÁY TÍNH
+    \end{center}
+
+    \vspace{1cm}
+
+    \begin{center}
+        \includegraphics[width=3cm]{images/logo.png}
+    \end{center}
+
+    \vspace{1cm}
+
+    \begin{center}
+        \begin{tabular}{c}
+            \textbf{{\Large DỮ LIỆU LỚN (CO5135)}}                          \\
+            ~~                                                              \\
+            \hline
+            \\ \\
+            \textbf{{\Large Báo cáo Mini-project}}                          \\[0.5em]
+            \textbf{{\huge Phân tích dữ liệu lớn}}                          \\[0.3em]
+            \textbf{{\huge cho thương mại điện tử}}                         \\
+            \\ \\
+            \hline
+        \end{tabular}
+    \end{center}
+
+    \vspace{1.5cm}
+
+    \begin{table}[h]
+        \begin{tabular}{rrll}
+            \hspace{5.5 cm} & GVHD:      & \multicolumn{2}{l}{PGS.\ Thoại Nam} \\
+                            & Học viên: & Huỳnh Văn Tâm Thiện & 2470094       \\
+        \end{tabular}
+    \end{table}
+
+    \vspace{1.5cm}
+
+    \begin{center}
+        {\footnotesize THÀNH PHỐ HỒ CHÍ MINH, THÁNG 12/2026}
+    \end{center}
+\end{titlepage}
+\newpage
+\tableofcontents
+\newpage
+
+%===================================================================
+\section{Giới thiệu dự án}\label{sec:intro}
+
+\subsection{Bài toán}
+TheLook là một cửa hàng thời trang trực tuyến hư cấu với dữ liệu tổng hợp. Cửa hàng phát sinh ba loại dữ liệu khác nhau về tần suất phát sinh, khối lượng và kiểu cập nhật:
+\begin{itemize}
+    \item \textbf{Dữ liệu sự kiện} (clickstream: xem sản phẩm, thêm vào giỏ, mua) phát sinh liên tục với tần suất cao, chỉ ghi thêm (append-only) và chiếm phần lớn dung lượng.
+    \item \textbf{Dữ liệu giao dịch} (món hàng trong đơn và các lần chuyển trạng thái giao, trả, huỷ) phát sinh liên tục với khối lượng nhỏ hơn khoảng một bậc; một bản ghi có thể được cập nhật nhiều lần.
+    \item \textbf{Dữ liệu danh mục} (master data: khách hàng, sản phẩm, kho phân phối, hàng nhập kho) ít thay đổi và phù hợp với nạp theo lô.
+\end{itemize}
+Yêu cầu phân tích gồm ba nhóm: phân khúc khách hàng theo doanh thu, tần suất mua và tỷ lệ trả hàng; đo tỷ lệ chuyển đổi qua các bước của phiên; và theo dõi tuổi tồn kho. Các chỉ số này phải nhất quán ngay cả khi bản tin bị trùng lặp hoặc dữ liệu phải được xử lý lại.
+
+\subsection{Mục tiêu và yêu cầu}\label{sec:goals}
+Mục tiêu của dự án là xây dựng một pipeline dữ liệu lớn hoàn chỉnh cho TheLook, đi qua bốn khâu: \textbf{thu nhận} dữ liệu thành luồng sự kiện qua Kafka, \textbf{xử lý} batch và streaming bằng Spark, \textbf{lưu trữ} ở hai tầng Data Lake và Data Mart, và \textbf{phân tích} trên Kibana cùng bài toán phân khúc khách hàng. Đề tài (Topic 6) đặt ra sáu yêu cầu; Bảng~\ref{tab:requirements} cho biết mỗi yêu cầu được hiện thực ở đâu và được đánh giá bằng thực nghiệm nào.
+
+\begin{table}[!htbp]
+    \centering
+    \small
+    \begin{tabular}{>{\raggedright}p{0.40\linewidth}>{\raggedright}p{0.24\linewidth}>{\raggedright\arraybackslash}p{0.24\linewidth}}
+        \toprule
+        Yêu cầu & Thiết kế & Đánh giá \\
+        \midrule
+        Sinh luồng dữ liệu và đệm qua Kafka & Mục~\ref{sec:ingest} & Mục~\ref{sec:perf-stream} \\
+        Kết hợp batch và streaming trong một mô hình dữ liệu & Mục~\ref{sec:batch}--\ref{sec:storage} & Mục~\ref{sec:quality} \\
+        Xử lý phân tán bằng Spark, không trùng lặp khi phát lại & Mục~\ref{sec:stream}, \ref{sec:idempotent} & Mục~\ref{sec:quality}, \ref{sec:scaling} \\
+        Phân khúc khách hàng bằng K-means & Mục~\ref{sec:segmentation} & Mục~\ref{sec:segmentation} \\
+        Trực quan hoá trên Kibana & Mục~\ref{sec:dashboard} & -- \\
+        Đánh giá hiệu năng & Mục~\ref{sec:deploy} & Mục~\ref{sec:perf-stream}--\ref{sec:scaling} \\
+        \bottomrule
+    \end{tabular}
+    \caption{Sáu yêu cầu của đề tài, nơi thiết kế và nơi đánh giá.}
+    \label{tab:requirements}
+\end{table}
+
+\subsection{Dữ liệu: nguồn và lý do chọn}\label{sec:data}
+Đề tài dùng bộ Looker Ecommerce (TheLook) ở dạng CSV trên Kaggle~\cite{thelook}. TheLook là cửa hàng hư cấu do nhóm Looker xây dựng, và toàn bộ dữ liệu là dữ liệu tổng hợp. Bộ dữ liệu được chọn vì ba lý do:
+\begin{itemize}
+    \item có cả dữ liệu sự kiện, dữ liệu giao dịch và dữ liệu danh mục, nên đòi hỏi cả xử lý batch lẫn streaming;
+    \item có khoá liên kết giữa các bảng, cho phép kiểm tra toàn vẹn tham chiếu;
+    \item có mốc thời gian, cho phép phát lại theo đúng thứ tự.
+\end{itemize}
+Kaggle ghi giấy phép của bản CSV này là không xác định (\emph{Unknown}). Đề tài chỉ dùng dữ liệu để học tập và không phân phối lại.
+
+\subsection{Dữ liệu: các bảng và quy mô}
+Bộ dữ liệu gồm bảy tệp CSV, khoảng 3.36 triệu dòng và 514\,MB (Bảng~\ref{tab:dataset}). Ba bảng phát sinh theo thời gian (\texttt{events}, \texttt{orders}, \texttt{order\_items}) được phát vào Kafka và xử lý theo luồng. Bốn bảng còn lại là dữ liệu danh mục và được nạp theo lô. Riêng \texttt{events.csv} chiếm khoảng 73\% dung lượng.
+\bdtable{dataset.tex}{Bảy bảng của tập dữ liệu. Dung lượng tính theo $1\,\mathrm{MB}=2^{20}$ byte.}{tab:dataset}
+
+\subsection{Dữ liệu: đặc điểm và hệ quả cho thiết kế}\label{sec:eda}
+Hình~\ref{fig:eda} cho thấy phân bố của sự kiện và đơn hàng. Bốn đặc điểm dưới đây quyết định một số lựa chọn ở các mục sau.
+\bdfigure{eda_overview.pdf}{1.0}{Sự kiện theo loại, đơn theo trạng thái và số đơn theo tháng đặt (bỏ tháng 1/2024 vì chỉ có dữ liệu đến ngày 17).}{fig:eda}
+
+\begin{itemize}
+    \item \textbf{Gần một nửa sự kiện là của khách ẩn danh.} 1\,125\,671 trên 2\,431\,963 sự kiện (46.3\%) không có \texttt{user\_id}. Chúng không gắn được với khách nên bị loại khỏi Data Mart, nhưng phân tích tỷ lệ chuyển đổi lại cần chúng. Đây là lý do tầng raw giữ nguyên mọi bản tin (Mục~\ref{sec:stream}) và tỷ lệ chuyển đổi được tính từ tầng raw (Mục~\ref{sec:funnel}).
+    \item \textbf{Số đơn tăng nhanh ở năm cuối.} Đơn hàng trải từ 1/2019 đến 1/2024. Vì vậy chỉ số kinh doanh trên dashboard được tính theo 12 tháng gần nhất và so với cùng kỳ, thay vì cộng dồn cả năm năm.
+    \item \textbf{Đơn huỷ và đơn trả chiếm phần đáng kể.} Doanh thu vì thế phải được định nghĩa rõ là doanh thu thuần (Mục~\ref{sec:features}).
+    \item \textbf{Có dấu hiệu của dữ liệu tổng hợp.} Số sự kiện \texttt{purchase} (182 nghìn) lớn hơn số sự kiện \texttt{home} (88 nghìn), điều khó xảy ra ở một trang web thật. Vì vậy các kết luận về hành vi chỉ có giá trị minh hoạ.
+\end{itemize}
+
+\subsection{Phạm vi}
+Đề tài có hai giới hạn ảnh hưởng đến cách đọc kết quả. Thứ nhất, dữ liệu là dữ liệu tổng hợp, nên các nhận xét về khách hàng minh hoạ phương pháp chứ không mô tả một thị trường thật. Thứ hai, toàn bộ hệ thống chạy bằng Docker trên một máy tính cá nhân, nên số đo hiệu năng cho biết xu hướng chứ không đại diện cho một cụm nhiều máy.
+
+\subsection{Kết quả chính}
+\begin{itemize}
+    \item \textbf{Nhất quán dữ liệu.} Đối soát tầng raw với Data Mart cho 0 bản ghi thiếu và 0 bản ghi thừa ở cả hai topic, dù tầng raw chứa 14.65 triệu bản tin trùng do phát lại; đơn hàng khớp cả về giá trị, còn \texttt{events} đối soát khoá trên \texttt{event\_seen} (Mục~\ref{sec:quality}).
+    \item \textbf{Streaming.} Ở tải khoảng 2\,000 bản ghi/giây, độ trễ trung bình là 9.1 giây. Ở khoảng 19\,200 bản ghi/giây, hệ thống xử lý trung bình 16\,700 bản ghi/giây với độ trễ 24.8 giây, và kết quả bắt đầu dao động mạnh (Mục~\ref{sec:perf-stream}).
+    \item \textbf{Batch và mở rộng.} Tăng từ một lên hai worker không giảm thời gian thực thi của job batch trên dữ liệu nhỏ. Speedup tăng theo cỡ dữ liệu, từ 0.82 ở 375\,MB lên 1.37 ở 6\,GB (Mục~\ref{sec:scaling}).
+    \item \textbf{Phân khúc khách hàng.} 100\,000 khách được chia thành sáu nhóm với silhouette 0.637.
+\end{itemize}
+
+%===================================================================
+\FloatBarrier
+\section{Cơ sở lý thuyết}\label{sec:background}
+Mục này trình bày nền tảng lý thuyết theo thứ tự các tầng của pipeline: mô hình xử lý kết hợp batch--streaming và lưu trữ hai tầng, truyền tải luồng với Kafka và tính toán phân tán với Spark, chỉ mục và trực quan hoá với Elasticsearch và Kibana, rồi đến phân cụm K-means và các độ đo hiệu năng dùng trong phần thực nghiệm.
+
+\subsection{Xử lý kết hợp batch--streaming và lưu trữ hai tầng}
+Hệ thống phân tích dữ liệu lớn thường kết hợp hai chế độ xử lý: \emph{batch} xử lý tập dữ liệu hữu hạn đã có sẵn theo hướng tối ưu thông lượng, còn \emph{streaming} xử lý dữ liệu đến liên tục không có điểm kết thúc theo hướng giảm độ trễ. Trong thương mại điện tử, dữ liệu danh mục ít thay đổi phù hợp với nạp theo lô, trong khi dữ liệu sự kiện (clickstream) và cập nhật đơn hàng phát sinh liên tục phù hợp với xử lý luồng.
+
+Để vừa bảo toàn dữ liệu gốc vừa phục vụ truy vấn phân tích nhanh, dữ liệu được tổ chức thành hai tầng lưu trữ:
+\begin{itemize}
+    \item \textbf{Data Lake} lưu dữ liệu gần với dạng nguồn (thường ở định dạng lưu theo cột như Parquet để nén tốt và đọc chọn lọc theo cột), chưa áp đặt mô hình phân tích. Tầng raw cho phép chạy lại các phép biến đổi khi quy tắc lọc thay đổi hoặc khi cần truy cập dữ liệu đã quá thời hạn lưu của bộ đệm luồng.
+    \item \textbf{Data Mart} lưu dữ liệu đã làm sạch và chuẩn hoá theo \emph{lược đồ sao} (\emph{star schema})~\cite{kimball2013toolkit}, gồm các bảng sự kiện (\emph{fact}) ghi nhận đại lượng đo được và các bảng chiều (\emph{dimension}) mô tả ngữ cảnh (khách hàng, sản phẩm, thời gian, kho). Khoá chính và khoá ngoại giữ toàn vẹn tham chiếu giữa các bảng, giúp kết hợp dữ liệu từ cả đường batch lẫn đường streaming trong cùng một mô hình truy vấn.
+\end{itemize}
+
+Khi dữ liệu luồng có thể đến trùng hoặc phải phát lại sau sự cố, thao tác ghi vào Data Mart cần có tính \emph{idempotent}: thực hiện nhiều lần trên cùng đầu vào vẫn cho đúng trạng thái như thực hiện một lần. Tính chất này đạt được bằng thao tác \emph{upsert} theo khoá (chèn mới hoặc cập nhật có điều kiện) hoặc lưu vết các định danh đã cộng dồn trong cùng một giao dịch cơ sở dữ liệu.
+
+\subsection{Truyền tải luồng và tính toán phân tán}
+\textbf{Apache Kafka} là hệ thống truyền bản tin phân tán xây dựng trên nhật ký chỉ ghi thêm~\cite{kreps2011kafka}, đóng vai trò bộ đệm tách rời tốc độ giữa bên gửi (\emph{producer}) và bên đọc (\emph{consumer}). Mỗi luồng bản tin (\emph{topic}) được chia thành nhiều \emph{partition}; thứ tự bản tin chỉ được bảo đảm trong phạm vi từng partition. Khi producer gán \emph{message key} (ví dụ mã khách hàng), các bản tin cùng khoá đi vào cùng partition và giữ nguyên thứ tự. Vị trí đọc được theo dõi bằng \emph{offset}; chênh lệch giữa offset mới nhất của broker và offset consumer đã xử lý là \emph{consumer lag}, phản ánh mức tồn đọng. Broker chỉ giữ bản tin trong một khoảng thời gian giới hạn (\emph{retention}), nên dữ liệu dài hạn cần được ghi xuống Data Lake.
+
+\textbf{Apache Spark} là hệ thống tính toán phân tán trên bộ nhớ, khôi phục được dữ liệu mất từ chuỗi phép biến đổi đã sinh ra nó~\cite{zaharia2012rdd}. Một ứng dụng Spark gồm \emph{driver} lập kế hoạch và các \emph{executor} chạy trên các nút \emph{worker}. Mỗi \emph{job} chia thành nhiều \emph{stage} ngăn cách bởi phép trao đổi dữ liệu giữa các executor (\emph{shuffle}); mỗi stage gồm nhiều \emph{task} chạy song song trên các phân mảnh dữ liệu. Khi cần lọc một luồng lớn theo tập khoá nhỏ của bảng chiều, \emph{broadcast semi-join} gửi bản sao bảng nhỏ tới mọi executor để lọc tại chỗ mà không phải shuffle luồng lớn.
+
+\textbf{Structured Streaming} biểu diễn luồng dữ liệu như một bảng được nối thêm liên tục và xử lý theo từng lô nhỏ (\emph{micro-batch}) theo chu kỳ định sẵn (\emph{trigger})~\cite{armbrust2018structured}. Trạng thái offset đã xử lý được lưu bền vào \emph{checkpoint} để khôi phục khi khởi động lại. Với file sink (ghi tầng raw), Spark kết hợp nhật ký giao dịch và checkpoint để bảo đảm mỗi offset chỉ được ghi một lần. Ngược lại, khi dùng \texttt{foreachBatch} để ghi vào hệ quản trị cơ sở dữ liệu bên ngoài, Spark chỉ bảo đảm ngữ nghĩa ít nhất một lần (\emph{at-least-once}) nếu micro-batch bị chạy lại, nên bản thân câu lệnh ghi vào Data Mart phải idempotent.
+
+\subsection{Chỉ mục và trực quan hoá: Elasticsearch và Kibana}\label{sec:bg-es}
+\textbf{Elasticsearch} là công cụ tìm kiếm và phân tích phân tán xây dựng trên thư viện Lucene~\cite{gormley2015elasticsearch}. Đơn vị dữ liệu là \emph{document} (một bản ghi JSON); các document cùng cấu trúc (\emph{mapping}) được gom thành một \emph{index}. Mỗi index chia thành nhiều \emph{shard}, mỗi shard là một chỉ mục Lucene gồm nhiều \emph{segment} bất biến. Với trường văn bản, Elasticsearch dựng \emph{chỉ mục ngược} (\emph{inverted index}) ánh xạ từ khoá tới danh sách document; với trường số và từ khoá, nó lưu thêm \emph{doc values} theo cột để sắp xếp và tính gộp nhanh. Các phép \emph{aggregation} (gom nhóm, tính tổng, trung bình) chạy song song trên từng shard rồi hợp kết quả. Document mới chỉ đọc được sau lần \emph{refresh} kế tiếp (mặc định 1 giây), nên Elasticsearch là hệ \emph{gần thời gian thực}. Ghi nhiều document một lúc dùng \emph{Bulk API} để giảm số lượt gọi mạng.
+
+\textbf{Kibana} là tầng trực quan hoá chạy trên Elasticsearch. Mỗi biểu đồ khai báo một \emph{data view} (index và trường thời gian) và được dịch thành truy vấn aggregation gửi tới Elasticsearch; bộ lọc viết bằng KQL được dịch sang Query DSL. Nhiều biểu đồ được gom vào một \emph{dashboard} dùng chung bộ lọc và khoảng thời gian. Kibana không tự tính lại dữ liệu và không nối được các index với nhau, nên dữ liệu cần được phi chuẩn hoá thành các index phẳng trước khi đưa vào (Mục~\ref{sec:dashboard}).
+
+\subsection{Phân cụm K-means và đánh giá cụm}
+K-means phân hoạch $n$ điểm dữ liệu thành $k$ cụm sao cho tổng bình phương khoảng cách Euclid từ mỗi điểm đến tâm cụm của nó là nhỏ nhất:
+\begin{equation}
+    J = \sum_{i=1}^{n} \lVert x_i - \mu_{c(i)} \rVert^2 ,
+\end{equation}
+trong đó $c(i)$ là chỉ số cụm của điểm $x_i$ và $\mu_{c(i)}$ là tâm của cụm đó. Thuật toán lặp hai bước: gán mỗi điểm vào tâm gần nhất và cập nhật lại tâm bằng trung bình các điểm trong cụm. Trong Spark MLlib, tâm ban đầu được chọn bằng thuật toán khởi tạo song song $k$-means$\parallel$~\cite{meng2016mllib,bahmani2012kmeanspar}.
+
+Do K-means dựa trực tiếp trên khoảng cách Euclid, các đặc trưng đầu vào (như bộ chỉ số RFM gồm \emph{Recency}, \emph{Frequency}, \emph{Monetary} và các biến hành vi) cần được chuẩn hoá (\emph{standardization}) về trung bình 0 và độ lệch chuẩn 1 để biến có thang đo lớn không lấn át các biến còn lại. Ngoài ra, các đặc trưng tương quan tuyến tính mạnh sẽ làm tăng trọng số ngầm của cùng một chiều thông tin trong khoảng cách Euclid.
+
+Để chọn số cụm $k$, báo cáo dùng độ đo \textbf{Silhouette}~\cite{rousseeuw1987silhouettes}: với mỗi điểm $i$, $s(i) = (b(i)-a(i))/\max(a(i),b(i)) \in [-1,1]$, trong đó $a(i)$ là khoảng cách trung bình từ $i$ đến các điểm cùng cụm và $b(i)$ là khoảng cách trung bình nhỏ nhất đến một cụm khác. Giá trị càng gần 1 thì cụm càng gọn và tách biệt. Lưu ý rằng Spark MLlib tính silhouette bằng khoảng cách Euclid bình phương nên không so trực tiếp với giá trị tính theo khoảng cách Euclid thông thường.
+
+\subsection{Độ đo hiệu năng và giới hạn mở rộng}
+Hiệu năng của hệ thống xử lý luồng và lô được đánh giá qua ba đại lượng chính:
+\begin{itemize}
+    \item \textbf{Thông lượng} (\emph{throughput}): số bản ghi hệ thống xử lý được trong một đơn vị thời gian (bản ghi/giây).
+    \item \textbf{Độ trễ đầu--cuối} (\emph{end-to-end latency}): khoảng thời gian từ lúc bản tin được phát ra cho tới khi micro-batch ghi xong vào đích, bao gồm cả thời gian chờ trong hàng đợi Kafka (\emph{queueing delay}).
+    \item \textbf{Hệ số tăng tốc} (\emph{speedup}): $S = T_1 / T_n$, với $T_1$ và $T_n$ lần lượt là thời gian thực thi trên 1 và $n$ worker. Theo \textbf{định luật Amdahl}~\cite{amdahl1967validity}, nếu tỷ lệ phần công việc buộc phải chạy tuần tự là $f$ (như khởi tạo ứng dụng, lập kế hoạch ở driver, các stage chỉ có một task và thao tác ghi tập trung), thì tốc độ tăng bị chặn trên bởi:
+    \begin{equation}
+        S \le \frac{1}{f + (1 - f)/n} .
+    \end{equation}
+\end{itemize}
+Biểu thức này làm cơ sở phân tích nguyên nhân vì sao tăng số worker trên tập dữ liệu nhỏ không mang lại tăng tốc tương ứng, trước khi kiểm chứng bằng thực nghiệm mở rộng cỡ dữ liệu ở Mục~\ref{sec:scaling}.
+
+%===================================================================
+\FloatBarrier
+\section{Thiết kế và triển khai pipeline}\label{sec:design}
+
+\subsection{Kiến trúc tổng thể}\label{sec:arch}
+Hình~\ref{fig:arch} trình bày kiến trúc luồng dữ liệu từ trái sang phải qua năm giai đoạn: chuẩn bị nguồn dữ liệu, thu nhận, xử lý và lưu trữ, phân tích, cuối cùng là phục vụ truy vấn và hiển thị. Dữ liệu đi theo hai đường:
+\begin{itemize}
+    \item \textbf{Đường batch} cho dữ liệu danh mục: Spark đọc CSV, ghi Parquet vào Data Lake và ghi các bảng chiều vào PostgreSQL.
+    \item \textbf{Đường streaming} cho dữ liệu sự kiện và dữ liệu giao dịch: producer phát lại CSV vào Kafka, Spark Structured Streaming đọc rồi ghi vào cả Data Lake lẫn Data Mart.
+\end{itemize}
+Từ Data Mart, các job Spark tính đặc trưng và phân cụm khách hàng; kết quả được xuất sang Elasticsearch để Kibana hiển thị. Mọi job chạy trên cùng một cụm Spark.
+\afterpage{\begin{landscape}
+\vspace*{\fill}
+\begin{center}
+\includegraphics[width=\linewidth]{figures/architecture.pdf}
+\captionof{figure}{Kiến trúc tổng thể theo năm giai đoạn: chuẩn bị nguồn dữ liệu; thu nhận qua nhánh batch và nhánh streaming (Kafka); xử lý trên cụm Spark và lưu vào Data Mart (PostgreSQL), Data Lake (Parquet); phân tích (chuyển đổi, đối soát, phân khúc K-means) với kết quả ghi về Data Mart; xuất sang Elasticsearch và hiển thị trên Kibana. Toàn bộ chạy trên Docker Compose.}\label{fig:arch}
+\end{center}
+\vspace*{\fill}
+\end{landscape}}
+
+Ba quyết định thiết kế chính và lý do:
+\begin{itemize}
+    \item \textbf{Dùng Kafka làm tầng thu nhận thay vì để Spark đọc trực tiếp tệp.} Kafka mô phỏng một nguồn dữ liệu không giới hạn (unbounded), đệm dữ liệu khi consumer xử lý chậm hoặc dừng, và cho phép nhiều query tiêu thụ cùng một topic một cách độc lập.
+    \item \textbf{Tách tầng raw khỏi tầng mart.} Nếu logic lọc thay đổi hoặc có lỗi, dữ liệu gốc vẫn còn để xử lý lại, kể cả sau khi Kafka đã xoá bản tin cũ (sau 7 ngày).
+    \item \textbf{PostgreSQL cho Data Mart, Elasticsearch cho hiển thị.} PostgreSQL có khoá chính và giao dịch, cần cho việc chống trùng; Elasticsearch phục vụ lọc và tổng hợp nhanh trên dashboard.
+\end{itemize}
+
+\subsection{Thu nhận dữ liệu: producer và Kafka}\label{sec:ingest}
+Producer đọc CSV, sắp xếp theo \texttt{created\_at} và gửi từng bản ghi dạng JSON vào hai topic \texttt{ecommerce.events} và \texttt{ecommerce.orders}. Mỗi bản tin đơn hàng là một món hàng kèm trạng thái của món. Mỗi bản tin được gắn \texttt{emitted\_at} là thời điểm gửi, dùng để đo độ trễ. Khoá bản tin là \texttt{user\_id}, hoặc \texttt{session\_id} với khách ẩn danh, nên các bản ghi của cùng một khách được định tuyến vào cùng một partition và giữ nguyên thứ tự.
+
+Mỗi topic có 3 partition, nên Spark đọc song song được bằng 3 task. Kafka chạy một broker với hệ số sao chép 1. Producer điều tiết tốc độ gửi theo thời gian thực đã trôi qua (rate limiting) thay vì tạm dừng sau từng bản ghi, nhờ vậy đạt tốc độ phát cỡ $10^4$ bản ghi/giây mỗi topic.
+
+\subsection{Xử lý batch}\label{sec:batch}
+Job \texttt{batch\_load.py} nạp bảng khách hàng, sản phẩm và kho phân phối, sinh bảng ngày từ khoảng thời gian của dữ liệu, nạp 490\,705 đơn vị hàng nhập kho, và ghi Parquet cho các bảng dữ liệu danh mục. Dữ liệu được ghi vào bảng tạm rồi \emph{upsert} (chèn mới hoặc cập nhật theo khoá) vào bảng chiều, nên chạy lại không tạo bản trùng và không vi phạm ràng buộc khoá ngoại.
+
+Job này phải chạy trước streaming. Lý do là nhánh mart chỉ giữ bản ghi có khoá tồn tại trong bảng chiều (Mục~\ref{sec:stream}); nếu bảng chiều còn trống, mọi bản ghi luồng sẽ bị loại.
+
+\subsection{Xử lý streaming: nhánh raw và nhánh mart}\label{sec:stream}
+Một ứng dụng Spark chạy bốn query: mỗi topic có một query cho tầng raw và một query cho tầng mart, mỗi query một checkpoint riêng (Bảng~\ref{tab:queries}).
+
+\begin{table}[!htbp]
+    \centering
+    \small
+    \begin{tabular}{>{\raggedright}p{0.30\linewidth}>{\raggedright}p{0.25\linewidth}>{\raggedright}p{0.23\linewidth}r}
+        \toprule
+        Query & Đầu ra & Xử lý & Trigger \\
+        \midrule
+        \texttt{raw\_events}, \texttt{raw\_orders} & Parquet, chia theo ngày nhận & ghi nguyên bản tin & 30 giây \\
+        \texttt{events} & \texttt{fact\_user\_day} & lọc, kiểm tra khoá & 10 giây \\
+        \texttt{orders} & \texttt{fact\_order\_item} & lọc, kiểm tra khoá & 10 giây \\
+        \bottomrule
+    \end{tabular}
+    \caption{Bốn query của ứng dụng streaming.}
+    \label{tab:queries}
+\end{table}
+
+\textbf{Nhánh raw} không phân tích nội dung. Chuỗi JSON được giữ nguyên cùng topic, partition, offset và thời điểm Kafka nhận. Cơ chế ghi tệp của Spark kết hợp với checkpoint bảo đảm mỗi offset được ghi đúng một lần.
+
+\textbf{Nhánh mart} làm ba việc:
+\begin{enumerate}
+    \item phân tích JSON và loại bản ghi thiếu khoá hoặc có giá trị ngoài danh sách cho phép, trong đó có sự kiện của khách ẩn danh;
+    \item dùng \emph{semi-join} để chỉ giữ bản ghi có khách hàng tồn tại trong bảng chiều (với đơn hàng, thêm điều kiện sản phẩm và ngày tồn tại);
+    \item ghi kết quả vào bảng sự kiện bằng thao tác idempotent (Mục~\ref{sec:idempotent}).
+\end{enumerate}
+Mỗi trigger đọc tối đa 5\,000 bản ghi mỗi topic theo mặc định. Cấu hình hiện tại giữ đủ 100\% sự kiện của khách đăng nhập. Mã nguồn có tham số \texttt{SAMPLE\_FRACTION} để lấy mẫu khi tài nguyên máy hạn chế. Phép lấy mẫu là tất định: một sự kiện được chọn khi $\mathrm{xxhash64}(\texttt{event\_id}) \bmod 100 < 100 \times \texttt{SAMPLE\_FRACTION}$, nên phát lại luôn chọn đúng các sự kiện cũ. Các phép đo streaming ở Mục~\ref{sec:perf-stream} dùng \texttt{SAMPLE\_FRACTION}~$=0.2$.
+
+\subsection{Mô hình lưu trữ}\label{sec:storage}
+\textbf{Data Lake} gồm ba phần: Parquet của các bảng dữ liệu danh mục, bản tin Kafka nguyên vẹn từ nhánh raw, và một thư mục trung gian ghi theo từng micro-batch của nhánh mart.
+
+\textbf{Data Mart} theo lược đồ sao (Hình~\ref{fig:star}), gồm bốn bảng chiều và ba bảng sự kiện:
+\begin{itemize}
+    \item Bảng chiều: \texttt{dim\_user}, \texttt{dim\_product}, \texttt{dim\_date}, \texttt{dim\_distribution\_center}.
+    \item \texttt{fact\_order\_item}: mỗi dòng là một món hàng trong đơn, kèm trạng thái, giá và thông tin trả hàng.
+    \item \texttt{fact\_user\_day}: mỗi dòng là một khách trong một ngày, với số phiên, lượt xem, lần thêm giỏ và lần mua.
+    \item \texttt{fact\_inventory\_item}: mỗi dòng là một đơn vị hàng nhập kho, với thời điểm nhập, thời điểm bán (rỗng nếu còn trong kho) và giá vốn.
+\end{itemize}
+Hai bảng sự kiện đầu được ghi từ luồng; bảng thứ ba được nạp theo lô. Vì cả ba dùng chung các bảng chiều, một truy vấn có thể kết hợp giao dịch với tồn kho hoặc với thông tin khách hàng mà không cần biết dữ liệu đến bằng đường nào. Ngoài ra còn có các bảng phụ trợ cho việc chống trùng, bảng tạm cho luồng và các bảng kết quả (đặc trưng, phân cụm, chuyển đổi, đối soát).
+\bdfigure{star_schema.pdf}{0.95}{Lược đồ sao của Data Mart. PK là khoá chính; nét đứt là liên kết logic, không khai báo khoá ngoại.}{fig:star}
+
+\subsection{Tính đúng đắn và chịu lỗi}\label{sec:idempotent}
+Nhánh mart ghi bằng \texttt{foreachBatch}, và Spark có thể chạy lại một micro-batch sau sự cố. Để kết quả không đổi khi bị chạy lại, mọi thao tác ghi đều idempotent:
+\begin{enumerate}
+    \item Các executor ghi song song micro-batch vào một bảng tạm. Driver chỉ chạy một câu SQL trên bảng tạm đó, nên dữ liệu không phải thu về driver (\texttt{collect}).
+    \item Với đơn hàng, câu upsert theo \texttt{order\_item\_id} chỉ cập nhật dòng cũ khi trạng thái, giá hoặc thông tin trả hàng thay đổi.
+    \item Với sự kiện, phép cộng dồn tự nó không idempotent. Bảng \texttt{event\_seen} lưu các sự kiện đã cộng và \texttt{user\_day\_session} lưu các phiên đã đếm. Việc ghi nhận và cộng dồn nằm trong cùng một câu SQL, nên cùng thành công hoặc cùng thất bại.
+\end{enumerate}
+
+Khi một query dừng vì lỗi, chương trình giám sát khởi động lại riêng query đó với thời gian chờ tăng dần, tối đa 5 phút; các query khác vẫn chạy. Nhờ vậy sự cố ở PostgreSQL không làm dừng nhánh raw. Cơ chế này có hai giới hạn. Nếu driver ngừng hoạt động hoàn toàn thì cả bốn query cùng dừng cho đến khi container được khởi động lại. Tầng raw không chống trùng theo nội dung, nên mỗi lần phát lại dữ liệu được lưu thêm một bản.
+
+\subsection{Tầng hiển thị: Elasticsearch và Kibana}\label{sec:dashboard}
+Vì Kibana không hỗ trợ phép nối bảng thời gian thực trên lược đồ sao, script \texttt{export/to\_es.py} thực hiện \emph{phi chuẩn hoá} (\emph{denormalization}) dữ liệu từ PostgreSQL cùng các tệp chỉ số hiệu năng thành các chỉ mục phẳng trong Elasticsearch, ghi qua Bulk REST API theo lô 1\,000 tài liệu. Các chỉ mục được tách theo ba nhóm chức năng (Bảng~\ref{tab:pages}) và giữ chung khoá phân khúc để bộ lọc đồng bộ khi chuyển giữa các dashboard.
+
+\begin{table}[!htbp]
+    \centering
+    \small
+    \begin{tabular}{>{\raggedright}p{0.26\linewidth}>{\raggedright\arraybackslash}p{0.66\linewidth}}
+        \toprule
+        Nhóm dashboard & Chỉ số và chế độ cập nhật \\
+        \midrule
+        Kinh doanh, kho và khách hàng & Doanh thu thuần, vốn tồn, tuổi tồn kho, sáu phân khúc K-means và đặc trưng chuẩn hoá (xuất theo lô từ Data Mart). \\
+        Hành vi và tỷ lệ chuyển đổi & Tỷ lệ chuyển đổi theo giai đoạn mua hàng, số phiên đăng nhập và ẩn danh theo tháng (xuất theo lô từ kết quả tầng raw). \\
+        Vận hành, chất lượng và hiệu năng & Độ trễ, consumer lag, tiến độ micro-batch (cập nhật gần thời gian thực theo chu kỳ); kết quả đối soát raw--mart và speedup (xuất theo lô). \\
+        \bottomrule
+    \end{tabular}
+    \caption{Ba nhóm dashboard trên Kibana và chế độ cập nhật dữ liệu.}
+    \label{tab:pages}
+\end{table}
+
+Để tránh sai lệch khi diễn giải dữ liệu tổng hợp, các chuỗi thời gian theo tháng dừng ở 12/2023 (loại tháng 1/2024 chỉ có 17 ngày vốn tạo điểm sụt giảm giả, nên tổng trên trang Kinh doanh nhỏ hơn tổng toàn tập dữ liệu), các biến có phân bố gần phẳng giữa các nhóm (như tuổi, giới tính, tỷ lệ chuyển đổi theo kênh) không vẽ biểu đồ so sánh, và các chỉ số khác thang đo (như số phiên đăng nhập và ẩn danh) được tách biểu đồ riêng thay vì dùng hai trục tung. 
+Tám trang dashboard dùng chung một cách trình bày: thanh tab để chuyển trang; nội dung chia thành các khu có tiêu đề, đi từ chỉ số chính đến xu hướng, phân bổ và chi tiết; thẻ số dùng nền màu nhạt để dễ phân biệt, màu cảnh báo chỉ dành cho chỉ số mang ý nghĩa trạng thái; phần giải thích cách tính được đặt trong biểu tượng chú thích cạnh tiêu đề biểu đồ. Hình~\ref{fig:dash} minh hoạ phần đầu trang Tổng quan.
+\bdfigure{dashboard_overview.png}{1.0}{Trang Tổng quan trên Kibana: thanh tab, các chỉ số chính và doanh thu so với cùng kỳ.}{fig:dash}
+
+\subsection{Triển khai}\label{sec:deploy}
+Hệ thống chạy bằng Docker Compose trên một máy ảo 4 CPU, 8\,GB bộ nhớ. Bảng~\ref{tab:deploy} liệt kê các dịch vụ chính. Cụm Spark dùng chế độ standalone với hai worker, mỗi worker 1 core, executor 512\,MB, và 8 partition khi shuffle. Mọi cổng chỉ mở trên \texttt{127.0.0.1}, vì cấu hình dùng mật khẩu mặc định và không bật xác thực.
+
+\begin{table}[!htbp]
+    \centering
+    \small
+    \begin{tabular}{llr}
+        \toprule
+        Dịch vụ & Phiên bản hoặc vai trò & Giới hạn bộ nhớ (MB) \\
+        \midrule
+        Kafka & 3.6, chế độ KRaft, 1 broker & 768 \\
+        Spark master & Spark 3.4.2 & 512 \\
+        Spark worker & 2 worker, mỗi worker 1 core & $2 \times 1152$ \\
+        Spark driver (streaming) & ứng dụng bốn query & 768 \\
+        PostgreSQL & 16 & 256 \\
+        Elasticsearch & 8.11, một nút & 1536 \\
+        Kibana & 8.11 & 768 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Các dịch vụ chạy thường trực và giới hạn bộ nhớ.}
+    \label{tab:deploy}
+\end{table}
+
+%===================================================================
+\FloatBarrier
+\section{Thực nghiệm và phân tích}\label{sec:eval}
+Chương này gồm bốn thí nghiệm (Bảng~\ref{tab:experiments}): ba thí nghiệm đánh giá hệ thống (tính nhất quán, hiệu năng streaming, hiệu năng batch và khả năng mở rộng) và một thí nghiệm phân tích dữ liệu (phân khúc khách hàng bằng K-means), tiếp theo là hai phân tích nghiệp vụ về tỷ lệ chuyển đổi và tồn kho. Tính nhất quán được kiểm tra trước, vì số đo hiệu năng chỉ có nghĩa khi hệ thống cho kết quả đúng.
+
+\subsection{Môi trường và phương pháp đo}\label{sec:method}
+\begin{table}[!htbp]
+    \centering
+    \small
+    \begin{tabular}{>{\raggedright}p{0.20\linewidth}>{\raggedright}p{0.38\linewidth}>{\raggedright\arraybackslash}p{0.32\linewidth}}
+        \toprule
+        Thí nghiệm & Biến thay đổi & Chỉ số đo \\
+        \midrule
+        \textbf{TN1} Nhất quán & Phát lại toàn bộ topic từ offset đầu & Số bản ghi thiếu, thừa, lệch giá trị so với tầng raw \\
+        \textbf{TN2} Streaming & Tốc độ phát: khoảng 2\,000, 10\,000, 19\,000 bản ghi/giây & Thông lượng, độ trễ đầu--cuối \\
+        \textbf{TN3} Batch & Cỡ dữ liệu (375\,MB đến 6\,GB), số worker (1 và 2) & Thời gian chạy, speedup \\
+        \textbf{TN4} Phân cụm & Số cụm $k$ & Silhouette \\
+        \bottomrule
+    \end{tabular}
+    \caption{Bốn thí nghiệm, biến thay đổi và chỉ số đo.}
+    \label{tab:experiments}
+\end{table}
+
+Các phép đo chạy trên máy Apple M1 với cấu hình ở Mục~\ref{sec:deploy}, ngày 08/12/2026, trừ thí nghiệm tồn đọng đo ngày 05/12/2026. Báo cáo dùng các định nghĩa sau:
+\begin{itemize}
+    \item \textbf{Tải thật:} số bản ghi/giây producer thực sự gửi được, cộng hai topic.
+    \item \textbf{Thông lượng:} số bản ghi nhánh mart đọc từ Kafka (trước khi lấy mẫu), chia cho thời gian từ lúc bắt đầu micro-batch đầu tiên đến lúc xong micro-batch cuối cùng có dữ liệu, cộng hai query.
+    \item \textbf{Độ trễ:} thời gian từ \texttt{emitted\_at} đến khi micro-batch ghi xong, lấy trung bình có trọng số theo số bản ghi. Độ trễ gồm cả thời gian chờ trong hàng đợi Kafka (queueing delay).
+    \item \textbf{Speedup:} $S = \bar{T}_1 / \bar{T}_2$, với $\bar{T}_n$ là thời gian trung bình khi job được dùng $n$ worker.
+\end{itemize}
+
+\textbf{Cách lặp.} Mỗi mức tải streaming được phát 60 giây và lặp 3 lần; giữa hai lượt, hệ thống xử lý hết tồn đọng. Giới hạn đọc mỗi trigger được đặt bằng ba lần lượng dữ liệu phát trong 10 giây, để giới hạn này không trở thành nút thắt. Job batch và K-means chạy 3 lần mỗi cấu hình. So sánh số worker chạy 5 lần, xen kẽ 1 và 2 worker nhằm phân bố đều nhiễu của máy giữa hai cấu hình. Ứng dụng streaming được tắt khi đo job batch. Số đo của từng lần được trình bày ở Phụ lục~\ref{app:trials}.
+
+\textbf{Khác biệt với cấu hình hiện tại.} Các lần đo streaming đặt \texttt{SAMPLE\_FRACTION}~$= 0.2$, tức nhánh \texttt{events} chỉ ghi 20\% sự kiện vào mart. Cấu hình hiện tại ghi đủ 100\%, nên ở tải cao độ trễ thật có thể lớn hơn số đo.
+
+\subsection{TN1: Tính nhất quán, đối soát raw với mart}\label{sec:quality}
+Job đối soát áp dụng lại đúng các quy tắc lọc của nhánh mart lên mọi bản tin trong tầng raw, rồi so tập khoá thu được với Data Mart (Bảng~\ref{tab:dq}). Nếu nhánh mart làm mất, nhân đôi hoặc ghi sai bản ghi, hai tập khoá sẽ khác nhau.
+\bdtable{reconciliation.tex}{Đối soát tầng raw với tầng mart. Cả hai topic giữ đủ 100\% bản ghi hợp lệ, không lấy mẫu.}{tab:dq}
+
+\begin{itemize}
+    \item \textbf{Không mất và không thừa.} Cả hai topic có 0 bản ghi thiếu và 0 bản ghi thừa. Với đơn hàng, không dòng nào lệch người mua, trạng thái hoặc giá.
+    \item \textbf{Chống trùng có tác dụng.} Tầng raw chứa 14.65 triệu bản tin trùng do phát lại nhiều lần, chủ yếu trong lúc đo hiệu năng, nhưng mart chỉ giữ mỗi khoá một lần.
+    \item \textbf{Toàn vẹn tham chiếu được giữ.} 1\,125\,671 sự kiện bị loại đều do khách ẩn danh. Không bản ghi nào bị loại vì JSON hỏng hay vì khoá không có trong bảng chiều, tức đường batch đã nạp đủ dữ liệu danh mục trước khi luồng cần đến.
+\end{itemize}
+Kết quả đúng tại thời điểm chạy và trên phần dữ liệu tầng raw đang giữ. Với events, phép đối soát mới so khoá, chưa so các giá trị cộng dồn trong \texttt{fact\_user\_day}.
+
+\subsection{TN2: Thông lượng và độ trễ streaming}\label{sec:perf-stream}
+\bdtable{stream.tex}{Tải đưa vào, thông lượng xử lý (bản ghi/giây) và độ trễ theo tốc độ phát; trung bình 3 lần.}{tab:perf-stream}
+
+Bảng~\ref{tab:perf-stream} cho thấy thông lượng tăng gần theo tải, còn độ trễ tăng từ 9.1 giây lên 24.8 giây. Thông lượng thấp hơn tải thật khoảng 7\% đến 13\%; một phần chênh lệch đến từ cách tính, vì mẫu số kéo dài đến khi micro-batch cuối cùng ghi xong.
+
+Ở mức cao nhất, kết quả dao động mạnh: ba lần đạt khoảng 18\,700, 19\,300 và 12\,200 bản ghi/giây, với độ trễ 25.0, 14.9 và 34.5 giây. Số liệu cho thấy hệ thống bắt đầu tiệm cận ngưỡng bão hoà ở mức này, nhưng chưa đủ để xác định điểm bão hoà. Muốn xác định cần thêm mức tải cao hơn, thời gian phát dài hơn và nhiều lần lặp hơn.
+
+\textbf{Hành vi khi quá tải.} Một thí nghiệm riêng giữ giới hạn mặc định 5\,000 bản ghi mỗi trigger, tương đương 500 bản ghi/giây mỗi topic, và phát 10\,000 bản ghi/giây, tức vượt xa giới hạn (Hình~\ref{fig:backlog}). Kafka tồn đọng tăng đến khoảng 1.2 triệu bản ghi và độ trễ vượt 200 giây, trong khi producer không bị chặn: dữ liệu chưa xử lý được đệm trong Kafka dưới dạng consumer lag. Nút thắt ở đây là giới hạn cấu hình, không phải năng lực tính toán.
+
+Lúc 09:59 ứng dụng được khởi động lại với bộ đếm micro-batch bắt đầu từ 0 và không còn tồn đọng. Phần tồn đọng trước đó đã bị bỏ qua chứ không được nhánh mart xử lý, nên thí nghiệm này không đo được thời gian hồi phục. Từ 10:04, khi phát 400 bản ghi/giây (dưới giới hạn), độ trễ ổn định ở khoảng 7--8 giây.
+\bdfigure{backlog.pdf}{1.0}{Tồn đọng và độ trễ khi phát 10\,000 bản ghi/giây (trước 09:59) và 400 bản ghi/giây (từ 10:04), ngày 05/12. Vạch chấm là lúc ứng dụng khởi động lại; khoảng trống là lúc không có số đo.}{fig:backlog}
+
+\subsection{TN3: Hiệu năng batch và khả năng mở rộng}\label{sec:perf-batch-all}
+
+\subsubsection{Thời gian theo cỡ dữ liệu}\label{sec:perf-batch}
+\bdtable{batch_kmeans.tex}{Thời gian job batch và K-means theo tỷ lệ dữ liệu: trung bình (nhỏ nhất -- lớn nhất) của 3 lần.}{tab:perf-batch}
+
+Khi tỷ lệ dữ liệu tăng bốn lần, thời gian batch chỉ tăng khoảng 1.5 lần và thời gian K-means khoảng 1.2 lần (Bảng~\ref{tab:perf-batch}). Có hai nguyên nhân. Thứ nhất, job vẫn đọc toàn bộ tệp rồi mới lọc theo băm khoá, nên chi phí đọc không giảm theo tỷ lệ. Thứ hai, một phần thời gian gần như cố định, như lập kế hoạch và khởi tạo kết nối. Vì vậy bảng này không cho thấy hệ thống mở rộng tốt hơn tuyến tính; nó cho thấy ở cỡ dữ liệu này chi phí cố định chiếm phần lớn.
+
+\subsubsection{Mở rộng từ một lên hai worker}\label{sec:scaling}
+Số worker mà một job được dùng được giới hạn bằng \texttt{spark.cores.max} trên cùng một cụm. Bảng~\ref{tab:scaling} tổng hợp hai thí nghiệm: job batch thật của pipeline, và một job đếm sự kiện với dữ liệu nhân lên nhiều lần.
+\bdtable{scaling.tex}{Thời gian trung bình với 1 và 2 worker. Speedup là thời gian 1 worker chia cho thời gian 2 worker.}{tab:scaling}
+
+\textbf{Kết quả.} Job batch không giảm thời gian thực thi khi dùng hai worker ($S=0.91$). Khoảng đo của hai cấu hình chồng lên nhau (20.0--25.9 giây và 22.7--30.1 giây), nên không có cải thiện; chưa đủ cơ sở để khẳng định job chạy chậm hơn. Khi ghim mỗi worker vào một CPU riêng để tránh hai worker cạnh tranh tài nguyên, speedup vẫn chỉ là 0.99. Thời gian tuyệt đối ở cấu hình ghim cao hơn, có thể do driver và các dịch vụ khác phải tranh chấp tài nguyên trên hai CPU còn lại, nên chỉ so sánh trong cùng một cấu hình.
+
+\textbf{Nguyên nhân.} Một đợt đo riêng bật Spark event log, mỗi cấu hình 3 lần, cho thấy hai nguyên nhân:
+\begin{itemize}
+    \item \textbf{Phần tuần tự lớn.} Khởi động ứng dụng, lập kế hoạch ở driver, ghi cơ sở dữ liệu và các stage chỉ có một task chiếm khoảng 39\% thời gian chạy. Theo định luật Amdahl~\cite{amdahl1967validity}, $S \le 1/(f + (1-f)/n)$; với $f=0.39$ và $n=2$, speedup tối đa khoảng 1.44.
+    \item \textbf{Thời gian thực thi task tăng khi có hai executor.} Tổng thời gian chạy task tăng từ trung bình 15.1 giây (một executor) lên 29.1 giây (hai executor), trong đó thời gian thu gom rác tăng từ 0.8 lên 2.1 giây. Phần lợi do chạy song song vì vậy gần như bị triệt tiêu.
+\end{itemize}
+Một yếu tố góp phần là mỗi lần đo khởi động một JVM mới, và chi phí khởi động nguội (JIT warm-up) của JVM đáng kể với các job ngắn~\cite{lion2016warmup}. Khi lặp job nhiều lần trong cùng một ứng dụng, lần chạy đầu chỉ đạt speedup 1.02--1.15, còn trung vị các lần sau đạt khoảng 1.49.
+
+\textbf{Kiểm chứng theo cỡ dữ liệu.} Nếu chi phí cố định là nguyên nhân chính, speedup phải tăng khi dữ liệu lớn hơn. Job đọc \texttt{events.csv} 1, 4 và 16 lần rồi đếm theo loại sự kiện cho $S$ lần lượt là 0.82, 1.07 và 1.37 (Hình~\ref{fig:speedup}), khớp với giải thích trên. Ngay ở 6\,GB, speedup vẫn thấp hơn nhiều so với 2. Kết quả này phù hợp với nhận xét rằng khả năng mở rộng của một hệ phân tán cần được đặt cạnh chi phí mà chính hệ đó tạo ra~\cite{mcsherry2015cost}: với dữ liệu cỡ vài trăm MB, chi phí điều phối của worker thứ hai lớn hơn lợi ích song song hoá.
+\bdfigure{speedup.pdf}{1.0}{Job đếm sự kiện theo cỡ dữ liệu: thời gian chạy và speedup.}{fig:speedup}
+
+\FloatBarrier
+\subsection{TN4: Phân khúc khách hàng bằng K-means}\label{sec:segmentation}
+Thí nghiệm này chạy trên kho dữ liệu đã xây dựng: đặc trưng được tính bằng \texttt{build\_features.py} và phân cụm bằng Spark MLlib trong \texttt{kmeans\_customers.py}.
+
+\subsubsection{Vì sao cần phân khúc}\label{sec:eda-customer}
+Hình~\ref{fig:profile} mô tả 100\,000 khách hàng và doanh thu thuần theo danh mục sản phẩm.
+\bdfigure{customer_profile.pdf}{1.0}{Độ tuổi, quốc gia, kênh đăng ký của khách và tám danh mục sản phẩm có doanh thu thuần cao nhất.}{fig:profile}
+
+Các thuộc tính nhân khẩu học có khả năng phân biệt khách hàng thấp:
+\begin{itemize}
+    \item \textbf{Độ tuổi gần như phân bố đều} từ 12 đến 70, và tỷ lệ nữ, nam gần bằng nhau (50.2\% và 49.8\%). Dữ liệu khách hàng thực tế hiếm khi có phân bố như vậy; đây là đặc điểm của dữ liệu tổng hợp. Vì thế tuổi và giới tính không được dùng để phân cụm.
+    \item \textbf{Khách tập trung ở ba thị trường.} Trung Quốc, Mỹ và Brazil chiếm 71.2\% số khách.
+    \item \textbf{Tìm kiếm là kênh chính,} với 70.1\% khách đăng ký qua \texttt{Search}.
+    \item \textbf{Doanh thu trải đều trên nhiều danh mục sản phẩm.} Hai danh mục đứng đầu là áo khoác (12.1\%) và quần jeans (11.6\%); không danh mục nào trong 26 danh mục chiếm ưu thế.
+\end{itemize}
+
+Ngược lại, phân bố doanh thu theo khách lệch mạnh (Hình~\ref{fig:concentration}). 10\% khách chi tiêu cao nhất tạo ra 44.3\% doanh thu thuần, 20\% tạo ra 66.2\%, còn khoảng một phần ba số khách (33.7\%) không đóng góp doanh thu. Biến thiên giữa các khách nằm ở hành vi mua chứ không ở thuộc tính nhân khẩu học, nên phân khúc được xây dựng trên đặc trưng hành vi (RFM và clickstream).
+\bdfigure{revenue_concentration.pdf}{0.65}{Mức tập trung doanh thu thuần theo khách hàng.}{fig:concentration}
+
+\subsubsection{Đặc trưng khách hàng}\label{sec:features}
+Mỗi khách được mô tả bằng tám đặc trưng (Bảng~\ref{tab:features}): ba đặc trưng RFM (\emph{recency}, \emph{frequency}, \emph{monetary}), tỷ lệ trả hàng và bốn đặc trưng hành vi. Hai định nghĩa dùng xuyên suốt báo cáo:
+\begin{itemize}
+    \item \emph{Món đã bán} là món không bị huỷ.
+    \item \emph{Doanh thu thuần} là tổng giá bán của các món đã bán trừ các món đã trả.
+\end{itemize}
+Dashboard dùng cùng định nghĩa, nên tổng doanh thu của sáu nhóm bằng doanh thu thuần của cửa hàng.
+
+\begin{table}[!htbp]
+    \centering
+    \small
+    \begin{tabular}{lp{0.68\linewidth}}
+        \toprule
+        Đặc trưng & Định nghĩa \\
+        \midrule
+        \texttt{recency} & Số ngày từ đơn gần nhất đến ngày mới nhất trong dữ liệu \\
+        \texttt{frequency} & Số đơn có món đã bán \\
+        \texttt{monetary} & Doanh thu thuần \\
+        \texttt{return\_rate} & Số món đã trả chia cho số món đã bán \\
+        \texttt{sessions} & Số phiên truy cập \\
+        \texttt{views} & Số lượt xem sản phẩm hoặc ngành hàng \\
+        \texttt{add\_to\_cart} & Số lần thêm vào giỏ \\
+        \texttt{purchases} & Số sự kiện mua \\
+        \bottomrule
+    \end{tabular}
+    \caption{Tám đặc trưng dùng cho phân cụm.}
+    \label{tab:features}
+\end{table}
+
+\textbf{Tiền xử lý.} Khách chưa có đơn được gán \texttt{recency} bằng giá trị lớn nhất cộng một; nếu gán 0, thuật toán sẽ xem họ như khách vừa mua. Các đặc trưng còn thiếu khác được gán 0. Mỗi đặc trưng được chuẩn hoá về trung bình 0 và độ lệch chuẩn 1, để đặc trưng có thang đo lớn như doanh thu không lấn át các đặc trưng còn lại.
+
+\subsubsection{Phân bố và tương quan của đặc trưng}\label{sec:eda-features}
+Hình~\ref{fig:featdist} cho thấy phân bố của tám đặc trưng.
+\bdfigure{feature_dist.pdf}{1.0}{Phân bố tám đặc trưng trên 100\,000 khách. \texttt{monetary} được gộp phần trên 500; các đặc trưng đếm được gộp phần trên phân vị 99.}{fig:featdist}
+
+\begin{itemize}
+    \item \textbf{Phân bố lệch phải mạnh.} Hệ số lệch (skewness) của \texttt{monetary} là 2.95, của \texttt{views} là 2.4. Chuẩn hoá chỉ đổi thang đo chứ không giảm độ lệch, nên các giá trị ngoại lai vẫn ảnh hưởng mạnh đến vị trí tâm cụm.
+    \item \textbf{Đỉnh ở cuối trục} của \texttt{recency} tương ứng với 27.9\% khách chưa có đơn, được gán giá trị thay thế.
+    \item \textbf{Tỷ lệ trả hàng tập trung ở hai đầu:} 88.1\% khách bằng 0, nhóm đáng kể tiếp theo là những khách trả toàn bộ (bằng 1).
+    \item \textbf{Số đơn mỗi khách nhỏ:} nhiều nhất là 4, và đa số khách có không quá một đơn.
+\end{itemize}
+
+Hình~\ref{fig:featcorr} là ma trận tương quan Pearson giữa các đặc trưng. Bốn đặc trưng hành vi tương quan rất cao với nhau (0.90 đến 1.00). Riêng \texttt{views} luôn đúng bằng hai lần \texttt{add\_to\_cart}: trong dữ liệu nguồn, khách đăng nhập có số sự kiện \texttt{product}, \texttt{department} và \texttt{cart} bằng nhau (cùng 345\,607), còn \texttt{views} đếm cả \texttt{product} lẫn \texttt{department}. Vì K-means dùng khoảng cách Euclid, mức độ hoạt động bị tính gần như bốn lần và có trọng số lớn hơn các chiều khác. Pipeline vẫn giữ đủ tám đặc trưng.
+\bdfigure{feature_corr.pdf}{0.8}{Tương quan Pearson giữa tám đặc trưng.}{fig:featcorr}
+
+\subsubsection{Chọn số cụm}\label{sec:kmeans}
+K-means được chạy với $k$ từ 3 đến 8, seed 42, tối đa 20 vòng lặp, và $k$ có silhouette cao nhất được chọn. Hình~\ref{fig:silhouette} cho thấy $k=6$ đạt 0.637, tiếp theo là $k=7$ (0.615) và $k=4$ (0.613). Chênh lệch giữa ba giá trị này nhỏ. Vì vậy $k=6$ là một lựa chọn hợp lý chứ không phải đáp án duy nhất. Sáu cụm được giữ vì mỗi cụm có ý nghĩa nghiệp vụ phân biệt được.
+\bdfigure{silhouette.pdf}{0.65}{Silhouette theo số cụm $k$.}{fig:silhouette}
+
+\subsubsection{Sáu nhóm khách hàng}\label{sec:segments}
+Tên nhóm được gán theo quy tắc trên giá trị trung bình của cụm, không theo số thứ tự cụm vốn có thể đổi giữa các lần chạy. Ví dụ, cụm có tỷ lệ trả từ 50\% là ``Hay trả hàng'', cụm có chi tiêu từ gấp bốn lần mức chung là ``VIP''. Bảng~\ref{tab:segments} tóm tắt kết quả; giá trị trung bình của cả tám đặc trưng ở Phụ lục~\ref{app:clusters}. Hình~\ref{fig:segshare} đặt tỷ lệ khách cạnh tỷ lệ doanh thu của từng nhóm.
+\bdtable{segments.tex}{Quy mô và đặc điểm của sáu nhóm khách hàng.}{tab:segments}
+\bdfigure{segment_share.pdf}{0.9}{Tỷ lệ khách và tỷ lệ doanh thu thuần của sáu nhóm.}{fig:segshare}
+
+\begin{itemize}
+    \item \textbf{Doanh thu tập trung ở ít khách.} ``VIP'' và ``Mua đều'' chiếm 17.8\% số khách nhưng đóng góp 51.6\% doanh thu thuần. Đây là hai nhóm cần ưu tiên trong chiến lược giữ chân khách hàng (retention), ví dụ bằng chương trình thành viên.
+    \item \textbf{Nhóm đông nhất mua khoảng một đơn.} ``Phổ thông'' chiếm 40.6\% khách và 35.8\% doanh thu; hướng tác động là gợi ý mua lần tiếp theo.
+    \item \textbf{Xem nhiều nhưng mua ít đơn.} Nhóm này (5.4\% khách) xem trung bình 31.5 lượt, gần bằng ``VIP'' (37.7), nhưng chỉ có 1.33 đơn. Một hướng tác động là nhắc giỏ hàng hoặc gợi ý lại sản phẩm đã xem.
+    \item \textbf{Trả hàng.} ``Hay trả hàng'' (7.7\% khách) trả 87.2\% số món, nên chỉ đóng góp 1.4\% doanh thu thuần; cần tìm nguyên nhân trả hàng.
+    \item \textbf{Chưa mua.} Nhóm ``Chưa mua / ít hoạt động'' (sau đây viết tắt là ``Chưa mua'') chiếm 28.5\% khách và gần như chưa mua. \texttt{recency} của nhóm này chủ yếu là giá trị gán thay thế, nên không được diễn giải như một khoảng thời gian thực.
+\end{itemize}
+Các hành động trên là đề xuất; đề tài chưa kiểm chứng hiệu quả của chúng.
+
+\FloatBarrier
+\subsection{Phân tích tỷ lệ chuyển đổi theo giai đoạn mua hàng (từ Data Lake)}\label{sec:funnel}
+Phân tích chuyển đổi (funnel analysis) được tính theo phiên với ba giai đoạn: xem, thêm giỏ, mua; một giai đoạn chỉ được tính khi phiên đã qua các giai đoạn trước. Dữ liệu được đọc từ tầng raw (Data Lake) và loại trùng theo \texttt{event\_id}, vì Data Mart không giữ phiên ẩn danh; nếu tính trên mart, tỷ lệ chuyển đổi sẽ bị ước lượng quá cao do sai lệch chọn mẫu (selection bias) (Bảng~\ref{tab:funnel}).
+\bdtable{funnel.tex}{Số phiên theo từng giai đoạn mua hàng, tính từ tầng raw.}{tab:funnel}
+
+Trên toàn bộ 681\,759 phiên, 63.4\% có thêm giỏ, 42.1\% trong số đó dẫn đến mua, và tỷ lệ chuyển đổi trên toàn bộ phiên là 26.7\%. Tuy vậy, mọi phiên đăng nhập đều mua, không phiên ẩn danh nào mua, và mọi phiên đều có bước xem. Đây là đặc điểm của bộ sinh dữ liệu, không phải phát hiện về hành vi khách. Tỷ lệ chuyển đổi giữa các kênh truy cập cũng gần bằng nhau (26.5\% đến 26.9\%), nên dữ liệu này không cho phép kết luận kênh nào hiệu quả hơn.
+
+\subsection{Tồn kho (từ Data Mart)}\label{sec:inventory}
+Phân tích dựa trên bảng \texttt{fact\_inventory\_item}, nối với hai bảng chiều sản phẩm và kho phân phối. Toàn bộ dữ liệu có 490\,705 đơn vị hàng ở 10 kho, trong đó 308\,946 đơn vị chưa bán, giữ 8.85 triệu USD giá vốn. Tỷ lệ bán là 37.0\% và biên lãi gộp của hàng đã bán là 51.9\%.
+
+Chỉ số đáng chú ý nhất là tuổi của vốn tồn: 75.5\% vốn tồn đã nằm kho trên một năm, tính tới mốc cuối của dữ liệu. Ngược lại, tỷ lệ bán và số ngày từ nhập đến bán (khoảng 30 ngày) gần như bằng nhau giữa các kho và danh mục sản phẩm. Đây cũng là đặc điểm của dữ liệu tổng hợp, nên dashboard chỉ hiển thị hai chỉ số này ở thẻ số thay vì vẽ biểu đồ so sánh.
+
+%===================================================================
+\FloatBarrier
+\section{Kết luận}\label{sec:conclusion}
+
+\subsection{Kết quả chính}
+Dự án đã xây dựng pipeline đầy đủ từ phát luồng đến dashboard, đáp ứng sáu yêu cầu của đề tài (Bảng~\ref{tab:requirements}). Kết quả theo từng phần:
+\begin{itemize}
+    \item \textbf{Tích hợp batch và streaming.} Dữ liệu danh mục nạp theo lô và dữ liệu giao dịch đến theo luồng nằm chung một lược đồ sao. Nhánh mart kiểm tra khoá ngay trên luồng, và đối soát không tìm thấy bản ghi nào bị loại vì thiếu khoá (Mục~\ref{sec:quality}).
+    \item \textbf{Nhất quán khi phát lại.} Dù tầng raw có 14.65 triệu bản tin trùng, mart không thiếu khoá, không có khoá lạ, và đơn hàng không lệch giá trị (với \texttt{events}, phép đối soát kiểm tra khoá trên \texttt{event\_seen}, chưa so số cộng dồn trong \texttt{fact\_user\_day}). Điều này dựa vào thao tác ghi idempotent (Mục~\ref{sec:idempotent}).
+    \item \textbf{Hiệu năng.} Streaming xử lý được khoảng 2\,000 bản ghi/giây với độ trễ khoảng 9 giây và bắt đầu tiệm cận ngưỡng bão hoà quanh 19\,000 bản ghi/giây. Tăng số worker chỉ giảm thời gian thực thi khi dữ liệu đủ lớn: speedup tăng từ 0.82 ở 375\,MB lên 1.37 ở 6\,GB (Mục~\ref{sec:scaling}).
+    \item \textbf{Phân khúc khách hàng.} Sáu nhóm khách có đặc điểm phân biệt, và 17.8\% khách đóng góp 51.6\% doanh thu thuần.
+\end{itemize}
+
+\subsection{Hạn chế}
+\begin{itemize}
+    \item \textbf{Một máy duy nhất.} Hai worker, Kafka và các cơ sở dữ liệu chia sẻ CPU, bộ nhớ và đĩa; không đo được chi phí mạng hay lợi ích của nhiều máy.
+    \item \textbf{Không chịu lỗi ở tầng hạ tầng.} Kafka chỉ có một broker và không sao chép; sự cố đĩa sẽ dẫn đến mất dữ liệu.
+    \item \textbf{Dữ liệu tổng hợp và nhỏ.} Một số mẫu hành vi là nhân tạo (Mục~\ref{sec:funnel}--\ref{sec:inventory}), và quy mô vài trăm MB chưa vượt quá khả năng của một máy.
+    \item \textbf{Số lần đo ít.} Mỗi cấu hình đo 3 đến 5 lần, với dao động lớn ở một số điểm; báo cáo không ước lượng khoảng tin cậy. Các lần đo streaming dùng lấy mẫu 20\%, khác cấu hình hiện tại.
+    \item \textbf{Phân cụm còn đặc trưng dư thừa.} Kết quả sáu nhóm chưa được so với thuật toán khác. Bốn đặc trưng hành vi gần như trùng thông tin.
+    \item \textbf{Chống trùng chỉ ở Data Mart.} Dung lượng tầng raw tăng sau mỗi lần phát lại.
+\end{itemize}
+
+\subsection{Hướng phát triển}
+\begin{itemize}
+    \item Chạy trên cụm nhiều máy với dữ liệu lớn hơn, tăng số partition và tài nguyên executor.
+    \item Đo streaming ở tải cao hơn, trong thời gian dài hơn và với cấu hình ghi đủ 100\% để xác định điểm bão hoà.
+    \item Dùng định dạng bảng có giao dịch cho Data Lake để chống trùng ngay ở tầng raw.
+    \item Bỏ đặc trưng trùng lặp trong pipeline và theo dõi sự thay đổi của các nhóm khách theo thời gian.
+\end{itemize}
+
+\addcontentsline{toc}{section}{Tài liệu}
+\bibliographystyle{plain}
+\bibliography{references}
+
+%===================================================================
+\clearpage
+\appendix
+\section{Tái lập kết quả}\label{app:run}
+Toàn bộ thao tác được tập hợp trong \texttt{Makefile}; hạ tầng khai báo trong \texttt{docker-compose.yml}. Bảng~\ref{tab:run} liệt kê các lệnh theo thứ tự thực hiện. Bảy tệp CSV cần được đặt sẵn trong \texttt{data/raw/}.
+
+\begin{table}[!htbp]
+    \centering
+    \small
+    \begin{tabular}{>{\raggedright}p{0.42\linewidth}p{0.52\linewidth}}
+        \toprule
+        Lệnh & Kết quả \\
+        \midrule
+        \texttt{make up}, \texttt{make db-init} & Khởi tạo các dịch vụ và lược đồ Data Mart \\
+        \texttt{make batch} & Nạp bảng chiều (phải chạy trước streaming) \\
+        \texttt{make stream}, \texttt{make produce} & Chạy bốn query và phát dữ liệu vào Kafka \\
+        \texttt{make stream-stop} & Dừng streaming để giải phóng core cho job batch \\
+        \texttt{make features}, \texttt{make kmeans} & Bảng đặc trưng và kết quả phân cụm \\
+        \texttt{make funnel}, \texttt{make quality} & Phân tích chuyển đổi và đối soát (phân tích chuyển đổi cần phát với \texttt{ANON=include}) \\
+        \texttt{make export}, \texttt{make dashboard} & Xuất sang Elasticsearch và tạo dashboard \\
+        \texttt{make bench-full}, \texttt{make bench-workers}, \texttt{make bench-scale} & Đo hiệu năng \\
+        \texttt{python3 reports/make\_assets.py} & Sinh lại bảng và biểu đồ của báo cáo \\
+        \bottomrule
+    \end{tabular}
+    \caption{Các lệnh chính để tái lập kết quả.}
+    \label{tab:run}
+\end{table}
+
+Khả năng tái lập dựa trên ba yếu tố:
+\begin{itemize}
+    \item \textbf{Tất định ở những chỗ quan trọng.} Lấy mẫu theo băm khoá, và K-means dùng seed cố định.
+    \item \textbf{Kiểm thử.} \texttt{make test} kiểm tra phép lấy mẫu, phân tích chuyển đổi, câu upsert của mart, producer và các hàm đo.
+    \item \textbf{Số liệu sinh tự động.} Bảng và biểu đồ của báo cáo được sinh bởi script \texttt{make\_assets.py} trong thư mục \texttt{reports} từ tệp kết quả và Data Mart. Thời gian đo phụ thuộc phần cứng, nên số đo khi chạy lại có thể khác.
+\end{itemize}
+
+\clearpage
+\section{Số đo từng lần}\label{app:trials}
+\bdtable{trials.tex}{Số đo của từng lần chạy.}{tab:trials}
+
+\clearpage
+\section{Đặc điểm trung bình từng cụm}\label{app:clusters}
+\bdtable{clusters.tex}{Giá trị trung bình của tám đặc trưng theo cụm.}{tab:clusters}
+
+\end{document}

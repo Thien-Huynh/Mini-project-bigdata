@@ -1,0 +1,254 @@
+# =============================================================
+# TheLook Big Data Pipeline — Topic 6
+# Khởi động: docker compose up -d
+#
+# Bảo mật: cấu hình cho máy cá nhân. Mật khẩu mặc định (thelook/thelook), ES tắt
+# xpack.security, Kafka PLAINTEXT, Spark tắt xác thực RPC. Vì vậy mọi cổng chỉ mở
+# trên 127.0.0.1: máy khác cùng mạng không đọc / ghi được mart, topic hay index.
+# Đừng đổi thành 0.0.0.0 khi chưa bật xác thực cho từng dịch vụ.
+# =============================================================
+
+x-spark-common: &spark-common
+  build:
+    context: ./spark
+    dockerfile: Dockerfile
+  environment:
+    SPARK_MODE: worker
+    SPARK_MASTER_URL: spark://spark-master:7077
+    SPARK_WORKER_CORES: 1
+    SPARK_WORKER_MEMORY: 640m
+    SPARK_EXECUTOR_MEMORY: 512m
+    SPARK_EXECUTOR_MEMORYOVERHEAD: 128m
+    SPARK_SQL_SHUFFLE_PARTITIONS: 8
+  volumes:
+    - ./data:/data
+    - ./checkpoints:/checkpoints
+    - ./spark:/app
+  depends_on:
+    - spark-master
+
+x-spark-env: &spark-env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_DB: thelook_mart
+  POSTGRES_USER: thelook
+  POSTGRES_PASSWORD: thelook
+  KAFKA_BOOTSTRAP: kafka:9092
+  ES_HOST: http://elasticsearch:9200
+
+services:
+
+  # ── Kafka (KRaft, không cần Zookeeper) ──────────────────────
+  kafka:
+    image: bitnamilegacy/kafka:3.6
+    container_name: kafka
+    mem_limit: 768m
+    ports:
+      - "127.0.0.1:9092:9092"
+      - "127.0.0.1:9094:9094"
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms384m -Xmx384m"
+      KAFKA_CFG_NODE_ID: 1
+      KAFKA_CFG_PROCESS_ROLES: broker,controller
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_CFG_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # 3 partition để Spark đọc mỗi topic bằng 3 task song song
+      KAFKA_CFG_NUM_PARTITIONS: 3
+      KAFKA_CFG_DEFAULT_REPLICATION_FACTOR: 1
+    volumes:
+      - kafka_data:/bitnami/kafka
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  # ── Spark Master ─────────────────────────────────────────────
+  spark-master:
+    build:
+      context: ./spark
+      dockerfile: Dockerfile
+    container_name: spark-master
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8080:8080"   # Spark Master UI
+      - "127.0.0.1:7077:7077"   # Spark submission port
+    environment:
+      SPARK_MODE: master
+      SPARK_RPC_AUTHENTICATION_ENABLED: "no"
+      SPARK_RPC_ENCRYPTION_ENABLED: "no"
+    volumes:
+      - ./data:/data
+      - ./checkpoints:/checkpoints
+      - ./spark:/app
+
+  # ── Spark Worker 1 ───────────────────────────────────────────
+  spark-worker-1:
+    <<: *spark-common
+    container_name: spark-worker-1
+    mem_limit: 1152m   # JVM worker + executor 512m + bộ nhớ ngoài heap; 896m bị OOM khi shuffle lớn
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  # ── Spark Worker 2 ───────────────────────────────────────────
+  spark-worker-2:
+    <<: *spark-common
+    container_name: spark-worker-2
+    mem_limit: 1152m   # JVM worker + executor 512m + bộ nhớ ngoài heap; 896m bị OOM khi shuffle lớn
+    ports:
+      - "127.0.0.1:8082:8082"
+
+  # ── Spark Stream Driver ──────────────────────────────────────
+  spark-stream:
+    build:
+      context: ./spark
+      dockerfile: Dockerfile
+    container_name: spark-stream
+    mem_limit: ${SPARK_DRIVER_MEM_LIMIT:-768m}   # make quality nới thêm cho driver
+    environment:
+      SPARK_MODE: ""
+      SPARK_DRIVER_HOST: spark-stream
+      SPARK_DRIVER_BINDADDRESS: "0.0.0.0"
+      SAMPLE_FRACTION: ${SAMPLE_FRACTION:-1.0}
+      MAX_OFFSETS: ${MAX_OFFSETS:-5000}
+      RAW_ENABLED: ${RAW_ENABLED:-1}
+      MART_STARTING_OFFSETS: ${MART_STARTING_OFFSETS:-earliest}
+      <<: *spark-env
+    volumes:
+      - ./data:/data
+      - ./checkpoints:/checkpoints
+      - ./spark:/app
+    depends_on:
+      spark-master:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    command: >
+      spark-submit
+        --master spark://spark-master:7077
+        --conf spark.driver.host=spark-stream
+        --conf spark.driver.bindAddress=0.0.0.0
+        --conf spark.executor.memory=512m
+        --conf spark.executor.memoryOverhead=128m
+        --conf spark.sql.shuffle.partitions=8
+        /app/stream_app.py
+    restart: on-failure
+
+  # ── PostgreSQL ───────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: thelook_mart
+      POSTGRES_USER: thelook
+      POSTGRES_PASSWORD: thelook
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./sql/mart.sql:/docker-entrypoint-initdb.d/mart.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U thelook -d thelook_mart"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Adminer: giao diện web cho PostgreSQL ────────────────────
+  adminer:
+    image: adminer:4
+    container_name: adminer
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:8088:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Elasticsearch ────────────────────────────────────────────
+  elasticsearch:
+    image: elasticsearch:8.11.0
+    container_name: elasticsearch
+    mem_limit: 1536m   # heap 512m + bộ nhớ ngoài heap; 1g bị OOM khi export 100 nghìn document
+    ports:
+      - "127.0.0.1:9200:9200"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health | grep -v red"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+
+  # ── Kibana ───────────────────────────────────────────────────
+  kibana:
+    image: kibana:8.11.0
+    container_name: kibana
+    mem_limit: 768m
+    ports:
+      - "127.0.0.1:5601:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  # ── Producer (chạy theo yêu cầu) ────────────────────────────
+  producer:
+    build:
+      context: ./producer
+      dockerfile: Dockerfile
+    container_name: producer
+    mem_limit: 2g   # pandas nạp toàn bộ events.csv rồi sort theo created_at
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_PARTITIONS: ${KAFKA_PARTITIONS:-3}
+    volumes:
+      - ./data:/data
+      - ./producer:/app   # đọc code trực tiếp, không phụ thuộc image đã build
+    depends_on:
+      kafka:
+        condition: service_healthy
+    profiles:
+      - producer  # docker compose --profile producer run producer python replay.py --rate 1000 --topic both
+
+  # ── Exporter: PostgreSQL / perf → Elasticsearch (chạy theo yêu cầu) ──
+  exporter:
+    build: ./export            # thư viện cài sẵn trong image, chạy không cần mạng
+    image: thelook-exporter
+    container_name: exporter
+    mem_limit: 256m
+    working_dir: /export
+    environment:
+      <<: *spark-env
+      RESULTS_CSV: /perf/results.csv
+    volumes:
+      - ./export:/export
+      - ./data:/data
+      - ./perf:/perf
+    depends_on:
+      postgres:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    command: ["python", "to_es.py"]
+    profiles:
+      - exporter  # docker compose --profile exporter run --rm exporter
+
+volumes:
+  kafka_data:
+  pg_data:
+  es_data:

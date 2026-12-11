@@ -1,0 +1,10 @@
+data/
+checkpoints/
+perf/*.csv
+perf/*.json
+__pycache__/
+*.pyc
+*.egg-info/
+.env
+.DS_Store
+.venv/

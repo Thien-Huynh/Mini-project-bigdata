@@ -1,0 +1,42 @@
+% Lược đồ sao theo sql/mart.sql. Biên dịch trong thư mục figures: xelatex star_schema.tex
+\documentclass[border=4pt]{standalone}
+\usepackage{fontspec}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.multipart}
+\definecolor{ink}{HTML}{333333}
+\definecolor{blue}{HTML}{257DE0}
+\definecolor{orange}{HTML}{F47230}
+\begin{document}
+\begin{tikzpicture}[
+    text=ink,
+    tbl/.style={rectangle split, rectangle split parts=2, draw=ink!50, align=left,
+                font=\ttfamily\scriptsize, text width=3.5cm, inner sep=4pt},
+    dim/.style={tbl, rectangle split part fill={blue!22, white}},
+    fact/.style={tbl, rectangle split part fill={orange!28, white}},
+    fk/.style={-{Stealth[length=2.2mm]}, draw=ink!75, semithick},
+    logical/.style={fk, dashed}]
+
+    \node[fact] (item) at (0,0) {\textbf{fact\_order\_item}
+        \nodepart{two}order\_item\_id \hfill\textsf{PK}\\order\_id\\user\_id\\product\_id\\date\_key\\status, sale\_price\\is\_returned\\created\_at, shipped\_at\\delivered\_at, returned\_at};
+    \node[dim] (user) at (-5.4,1.2) {\textbf{dim\_user}
+        \nodepart{two}user\_id \hfill\textsf{PK}\\age, gender\\country, state, city\\traffic\_source\\created\_at};
+    \node[dim] (product) at (5.4,1.2) {\textbf{dim\_product}
+        \nodepart{two}product\_id \hfill\textsf{PK}\\category, brand\\department, name\\cost, retail\_price\\distribution\_center\_id};
+    \node[dim] (date) at (5.4,-2.4) {\textbf{dim\_date}
+        \nodepart{two}date\_key \hfill\textsf{PK}\\full\_date\\year, quarter\\month, day, weekday};
+    \node[fact] (day) at (-5.4,-2.4) {\textbf{fact\_user\_day}
+        \nodepart{two}user\_id, event\_date \hfill\textsf{PK}\\sessions, views\\add\_to\_cart\\purchases};
+    \node[fact] (inv) at (0,4.6) {\textbf{fact\_inventory\_item}
+        \nodepart{two}inventory\_item\_id \hfill\textsf{PK}\\product\_id\\distribution\_center\_id\\created\_at, sold\_at\\cost};
+    \node[dim] (dc) at (5.4,4.6) {\textbf{dim\_distribution\_center}
+        \nodepart{two}distribution\_center\_id \hfill\textsf{PK}\\name\\latitude, longitude};
+
+    \draw[fk] (item.west |- user.east) -- (user.east);
+    \draw[fk] (item.east |- product.west) -- (product.west);
+    \draw[fk] (item.south) |- (date.west);
+    \draw[logical] (day.north) -- (user.south);
+    \draw[fk] (inv.east) -- (dc.west);
+    \draw[fk] (inv.south east) -- (product.north west);
+    \draw[logical] (product.north) -- (dc.south);
+\end{tikzpicture}
+\end{document}
